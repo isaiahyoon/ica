@@ -87,7 +87,7 @@ export async function run(args) {
   if (options['--input']) {
     entries = JSON.parse(await fs.readFile(options['--input'], 'utf8'));
   } else {
-    if (!links.length) throw new TypeError('Usage: npm run instagram -- "<sermon URL>" [...] or --input <sermon metadata.json>');
+    if (!links.length) throw new TypeError('Usage: node scripts/render-instagram-post.js "<sermon URL>" [...] or --input <sermon metadata.json>');
     const parsed = links.map(sermonLink);
     const sermons = JSON.parse(await fs.readFile(path.join(options['--data-dir'], 'sermons.json'), 'utf8'));
     if (!Array.isArray(sermons)) throw new TypeError('sermons.json must contain an array.');

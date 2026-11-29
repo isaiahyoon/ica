@@ -6,3 +6,8 @@ uploads/
 .venv-transcribe/
 __pycache__/
 /Gallery Photo Converter.app/
+/.github/skills/instagram-post/
+/lib/instagram-post.js
+/lib/instagram-artwork.css
+/scripts/render-instagram-post.js
+/tests/instagram-post.test.js

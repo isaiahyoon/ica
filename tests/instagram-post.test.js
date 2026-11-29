@@ -26,6 +26,15 @@ async function temporary(t) {
   return directory;
 }
 
+async function artworkColors() {
+  const css = (await Promise.all([
+    fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../lib/instagram-artwork.css', import.meta.url), 'utf8'),
+  ])).join('\n');
+  return Object.fromEntries([...css.matchAll(/--([\w-]+):\s*(#[a-f\d]{6})/gi)]
+    .map((match) => [match[1], match[2]]));
+}
+
 test('sermon links accept church and local URLs, discard query/hash, and reject unsupported sources', () => {
   assert.deepEqual(sermonLink(`${sermon.url}/?share=1#sermon`), { id, url: sermon.url });
   assert.equal(sermonLink(`http://localhost:1234/sermons/${id}`).id, id);
@@ -117,7 +126,8 @@ test('service labels preserve bilingual, single-language, and custom text and om
 
 test('gradient compositions vary across generated seeds and use only supplied design colors', () => {
   const palette = Object.fromEntries(['midnight', 'royal-blue', 'ribbon-blue', 'sky',
-    'pink', 'lavender', 'yellow', 'paper', 'brass', 'brass-soft'].map((key, index) => [key, `#${String(index).padStart(6, '0')}`]));
+    'pink', 'lavender', 'yellow', 'instagram-peach', 'instagram-mint',
+    'paper', 'brass', 'brass-soft'].map((key, index) => [key, `#${String(index).padStart(6, '0')}`]));
   const backgrounds = Array.from({ length: 20 }, (_, index) => postBackground(palette, `post-${index}`));
   assert.equal(new Set(backgrounds).size, 20);
   for (const svg of backgrounds) {
@@ -132,9 +142,7 @@ test('gradient compositions vary across generated seeds and use only supplied de
 });
 
 test('composition families differ visibly even with identical colors, seed, and sermon text', async () => {
-  const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
-  const colors = Object.fromEntries([...css.matchAll(/--([\w-]+):\s*(#[a-f\d]{6})/gi)]
-    .map((match) => [match[1], match[2]]));
+  const colors = await artworkColors();
   const images = await Promise.all([0, 1, 2, 3].map((designIndex) =>
     sharp(Buffer.from(postBackground(colors, 'same-seed', designIndex)))
       .resize(270, 338).removeAlpha().raw().toBuffer()));
@@ -150,26 +158,44 @@ test('composition families differ visibly even with identical colors, seed, and 
   }
 });
 
-test('artwork stays predominantly non-teal blue with visible pink, lavender, and yellow', async () => {
-  const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
-  const colors = Object.fromEntries([...css.matchAll(/--([\w-]+):\s*(#[a-f\d]{6})/gi)]
-    .map((match) => [match[1], match[2]]));
+test('artwork retains visible pink, lavender, and yellow across seeded compositions', async () => {
+  const colors = await artworkColors();
   for (let index = 0; index < 20; index += 1) {
     const { data, info } = await sharp(Buffer.from(postBackground(colors, `post-${index}`)))
       .resize(270, 338).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-    const counts = { blue: 0, pink: 0, lavender: 0, yellow: 0 };
+    const counts = { pink: 0, lavender: 0, yellow: 0 };
     for (let i = 0; i < data.length; i += 3) {
       const [r, g, b] = data.subarray(i, i + 3);
-      if (b > g * 1.15 && b > r * 1.2 && r < 110) counts.blue += 1;
       if (r > 140 && r > g * 1.06 && b > g * 1.02) counts.pink += 1;
       if (b > 140 && b > g * 1.1 && r > g * .99) counts.lavender += 1;
       if (r > 140 && g > 140 && r > b * 1.08 && g > b * 1.08) counts.yellow += 1;
     }
     const pixels = info.width * info.height;
-    assert.ok(counts.blue / pixels > .6, 'dark, non-teal blue must dominate the artwork');
     for (const accent of ['pink', 'lavender', 'yellow']) {
       assert.ok(counts[accent] / pixels > .005, `${accent} must cover at least 0.5% of the artwork`);
     }
+  }
+});
+
+test('rainbow colors visibly change each composition while the main text area stays dark', async () => {
+  const colors = await artworkColors();
+  const limitedPalette = { ...colors, 'instagram-peach': colors.pink, 'instagram-mint': colors['ribbon-blue'] };
+  for (let index = 0; index < 8; index += 1) {
+    const render = (palette) => sharp(Buffer.from(postBackground(palette, `post-${index}`, index % 4)))
+      .resize(270, 338).removeAlpha().raw().toBuffer();
+    const [image, limited] = await Promise.all([render(colors), render(limitedPalette)]);
+    let changed = 0;
+    let lightCenter = 0;
+    for (let i = 0; i < image.length; i += 3) {
+      if (Math.max(...[0, 1, 2].map((channel) => Math.abs(image[i + channel] - limited[i + channel]))) >= 8) changed += 1;
+      const pixel = i / 3;
+      const x = pixel % 270;
+      const y = Math.floor(pixel / 270);
+      if (x >= 95 && x < 175 && y >= 85 && y < 275
+        && Math.max(image[i], image[i + 1], image[i + 2]) > 130) lightCenter += 1;
+    }
+    assert.ok(changed / (270 * 338) > .035, 'additional rainbow colors must visibly affect the artwork');
+    assert.ok(lightCenter / (80 * 190) < .12, 'the central metadata area must remain mostly dark');
   }
 });
 
