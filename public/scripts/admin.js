@@ -114,6 +114,21 @@ function initializePastorSelectors() {
   });
 }
 
+function initializeCustomSermonTypes() {
+  document.querySelectorAll('[data-sermon-type-select]').forEach((select) => {
+    const field = select.form.querySelector('[data-custom-sermon-type-field]');
+    const input = field.querySelector('input[name="customSermonType"]');
+    const update = () => {
+      const enabled = select.value === select.dataset.customValue;
+      field.hidden = !enabled;
+      input.disabled = !enabled;
+      input.required = enabled;
+    };
+    select.addEventListener('change', update);
+    update();
+  });
+}
+
 async function initializeScriptureEntries() {
   const entries = document.querySelectorAll('[data-scripture-entry]');
   if (!entries.length) return;
@@ -192,4 +207,5 @@ async function initializeScriptureEntries() {
 initializeAudioUploads();
 initializeAdminConfirmations();
 initializePastorSelectors();
+initializeCustomSermonTypes();
 initializeScriptureEntries();

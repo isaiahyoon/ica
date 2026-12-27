@@ -10,6 +10,7 @@ import sharp from 'sharp';
 import { createSermonPreviewRenderer } from '../lib/sermon-preview.js';
 import { scriptureLanguageLinks } from '../lib/scripture-links.js';
 import { formatDate, pacificDate } from '../lib/render.js';
+import { CUSTOM_SERMON_TYPE } from '../lib/sermon-metadata.js';
 
 const PASSWORD = 'correct horse battery staple';
 
@@ -2361,6 +2362,70 @@ test('ambiguous and incomplete legacy sermon links never resolve to the wrong re
     const response = await fetch(`${base}/sermons/${id}`, { redirect: 'manual' });
     assert.equal(response.status, 200);
   }
+});
+
+test('custom sermon types replace the service label and append to date URLs', async (t) => {
+  const { base, dataDir, close } = await boot();
+  t.after(close);
+  const cookie = await login(base);
+  const csrf = await csrfToken(base, cookie);
+  const admin = await (await fetch(`${base}/admin/sermons`, { headers: { cookie } })).text();
+  assert.match(admin, new RegExp(`<option value="${CUSTOM_SERMON_TYPE}">Custom sermon type…`));
+  assert.match(admin, /<label data-custom-sermon-type-field hidden>[\s\S]*<input type="text" name="customSermonType"[^>]*maxlength="100"[^>]*disabled>/);
+
+  const friday = new FormData();
+  for (const [key, value] of Object.entries({
+    _csrf: csrf, title: 'Christmas sermon', date: '2026-12-25', service: 'Friday Service 금요예배',
+  })) friday.set(key, value);
+  friday.set('audio', new Blob(['audio'], { type: 'audio/mpeg' }), 'sermon.mp3');
+  assert.equal((await fetch(`${base}/admin/sermons`, {
+    method: 'POST', body: friday, headers: { cookie, origin: base }, redirect: 'manual',
+  })).status, 302);
+  const [original] = JSON.parse(await fs.readFile(path.join(dataDir, 'sermons.json'), 'utf8'));
+
+  const customEdit = await fetch(`${base}/admin/sermons/${original.id}/edit`, {
+    method: 'POST', headers: { ...FORM(base), cookie }, redirect: 'manual',
+    body: new URLSearchParams({
+      _csrf: csrf, title: original.title, date: original.date, service: CUSTOM_SERMON_TYPE,
+      customSermonType: 'Christmas Service',
+    }),
+  });
+  assert.equal(customEdit.status, 302);
+  const [updated] = JSON.parse(await fs.readFile(path.join(dataDir, 'sermons.json'), 'utf8'));
+  assert.equal(updated.date, '2026-12-25');
+  assert.equal(updated.service, 'Christmas Service');
+  assert.equal(updated.customSermonType, true);
+  assert.equal(updated.slug, '20261225-christmas-service');
+
+  const oldUrl = await fetch(`${base}/sermons/20261225`, { redirect: 'manual' });
+  assert.equal(oldUrl.status, 301);
+  assert.equal(oldUrl.headers.get('location'), '/sermons/20261225-christmas-service');
+  const detail = await (await fetch(`${base}/sermons/20261225-christmas-service`, { headers: { cookie } })).text();
+  assert.match(detail, /<span>Christmas Service<\/span>/);
+  assert.doesNotMatch(detail, /<span>Friday Service<\/span>/);
+  assert.match(detail, new RegExp(`<option value="${CUSTOM_SERMON_TYPE}" selected>`));
+  assert.match(detail, /<input type="text" name="customSermonType" value="Christmas Service"[^>]*required>/);
+
+  for (const value of ['', '!!!']) {
+    const invalid = await fetch(`${base}/admin/sermons`, {
+      method: 'POST', headers: { ...FORM(base), cookie },
+      body: new URLSearchParams({
+        _csrf: csrf, title: 'Invalid custom type', date: '2026-12-26',
+        service: CUSTOM_SERMON_TYPE, customSermonType: value,
+      }),
+    });
+    assert.equal(invalid.status, 400);
+  }
+
+  const duplicate = new FormData();
+  for (const [key, value] of Object.entries({
+    _csrf: csrf, title: 'Duplicate Christmas sermon', date: '2026-12-25',
+    service: CUSTOM_SERMON_TYPE, customSermonType: 'Christmas Service',
+  })) duplicate.set(key, value);
+  duplicate.set('audio', new Blob(['audio'], { type: 'audio/mpeg' }), 'duplicate.mp3');
+  assert.equal((await fetch(`${base}/admin/sermons`, {
+    method: 'POST', body: duplicate, headers: { cookie, origin: base }, redirect: 'manual',
+  })).status, 409);
 });
 
 test('sermon fields preserve line breaks and service through upload and editing', async (t) => {
