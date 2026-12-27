@@ -12,7 +12,7 @@ import { mountGallery } from './lib/gallery-routes.js';
 import { mountColumns } from './lib/column-routes.js';
 import * as view from './lib/render.js';
 import { formatScriptureReference } from './lib/scripture-links.js';
-import { findSermonByKey, SERMON_SERVICE_FILTERS, sermonDateSlug, sermonRouteKey, sermonServiceType, sermonSlugConflict, splitBilingual } from './lib/sermon-metadata.js';
+import { CUSTOM_SERMON_TYPE, findSermonByKey, SERMON_SERVICE_FILTERS, sermonDateSlug, sermonRouteKey, sermonServiceType, sermonSlugConflict, splitBilingual } from './lib/sermon-metadata.js';
 import { createSermonPreviewRenderer, sermonPreviewVersion } from './lib/sermon-preview.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -54,6 +54,16 @@ function uploader(dir, { exts, max }, mimePrefix, files) {
 }
 
 const clean = (s, n) => String(s ?? '').trim().slice(0, n);
+const sermonServiceFields = (body) => {
+  const customSermonType = typeof body.service === 'string' && body.service === CUSTOM_SERMON_TYPE;
+  const value = customSermonType
+    ? typeof body.customSermonType === 'string' ? body.customSermonType : ''
+    : typeof body.service === 'string' ? body.service : '';
+  return {
+    service: clean(value, 100),
+    customSermonType,
+  };
+};
 const speakerFields = (body) => {
   const { en, ko } = body.speakerEn !== undefined || body.speakerKo !== undefined
     ? { en: clean(body.speakerEn, 100), ko: clean(body.speakerKo, 100) }
@@ -379,11 +389,11 @@ export function createApp({
         return adminView(req, res, 400, { error: 'A title is required.' });
       }
       const date = typeof req.body.date === 'string' ? req.body.date : '';
-      const service = typeof req.body.service === 'string' ? clean(req.body.service, 100) : '';
-      const slug = sermonDateSlug(date, service);
+      const { service, customSermonType } = sermonServiceFields(req.body);
+      const slug = sermonDateSlug(date, service, customSermonType);
       if (!slug) {
         if (req.file) await removeFiles(audioDir, [req.file.filename]);
-        return adminView(req, res, 400, { error: { en: 'A valid date and service are required.', ko: '올바른 날짜와 예배를 선택해 주세요.' } });
+        return adminView(req, res, 400, { error: { en: 'Choose a service or enter a valid custom sermon type, and provide a valid date.', ko: '예배를 선택하거나 올바른 설교 유형을 입력하고 날짜를 확인해 주세요.' } });
       }
       let filename = req.file?.filename;
       let staged;
@@ -412,7 +422,7 @@ export function createApp({
           }
           return [...list, {
             id: crypto.randomUUID(), slug, title, date,
-            ...speakerFields(req.body), service, scripture: clean(req.body.scripture, 1000),
+            ...speakerFields(req.body), service, customSermonType, scripture: clean(req.body.scripture, 1000),
             description: clean(req.body.description, 10000),
             file: filename, createdAt: new Date().toISOString(),
           }];
@@ -486,8 +496,8 @@ export function createApp({
     (async () => {
     const title = clean(req.body.title, 140);
     const date = typeof req.body.date === 'string' ? req.body.date : '';
-    const service = typeof req.body.service === 'string' ? clean(req.body.service, 100) : '';
-    const slug = sermonDateSlug(date, service);
+    const { service, customSermonType } = sermonServiceFields(req.body);
+    const slug = sermonDateSlug(date, service, customSermonType);
     let found = false;
     let updated;
     try {
@@ -502,18 +512,18 @@ export function createApp({
         aliases.delete(slug);
         return {
           ...s, slug, slugAliases: [...aliases], title, date,
-          ...speakerFields(req.body), service, scripture: clean(req.body.scripture, 1000),
+          ...speakerFields(req.body), service, customSermonType, scripture: clean(req.body.scripture, 1000),
           description: clean(req.body.description, 10000),
         };
       }));
     } catch (error) {
       if (!(error instanceof SermonUrlConflict)) throw error;
       return res.status(409).send(renderPage(req, { title: 'Error', admin: true,
-        body: view.messagePage({ title: 'Sermon URL already in use · 설교 주소가 이미 사용 중입니다', text: 'Choose a different date or service. · 다른 날짜 또는 예배를 선택해 주세요.' }) }));
+        body: view.messagePage({ title: 'Sermon URL already in use · 설교 주소가 이미 사용 중입니다', text: 'Choose a different date or service type. · 다른 날짜 또는 설교 유형을 선택해 주세요.' }) }));
     }
     if (!found) return res.status(404).send(renderPage(req, { title: 'Not found', admin: true, body: view.messagePage({ title: 'Page not found', text: 'We could not find that page, but you are always welcome here.' }) }));
     if (!title || !slug) return res.status(400).send(renderPage(req, { title: 'Error', admin: true,
-      body: view.messagePage({ title: 'Title, date, and service are required · 제목, 날짜와 예배가 필요합니다', text: 'Enter a title and valid date and choose a service. · 제목과 올바른 날짜를 입력하고 예배를 선택해 주세요.' }) }));
+      body: view.messagePage({ title: 'Title, date, and service type are required · 제목, 날짜와 예배 유형이 필요합니다', text: 'Enter a title and valid date, then choose a service or enter a custom sermon type. · 제목과 올바른 날짜를 입력하고 예배를 선택하거나 설교 유형을 직접 입력해 주세요.' }) }));
     // The list sorts by date, so send the admin to the page where the sermon now sits.
     const index = sortSermons(updated).findIndex((s) => s.id === req.params.id);
     const pageNo = Math.floor(index / SERMONS_PER_PAGE) + 1;
