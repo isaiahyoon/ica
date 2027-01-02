@@ -2063,10 +2063,11 @@ test('service dropdown stays open when a mobile Safari option tap clears focus',
   assert.equal(picker.open, false, 'outside taps still dismiss the menu');
 });
 
-test('service dropdown does not scroll inside its plated frame', async () => {
+test('service dropdown stays anchored and unclipped at desktop and mobile widths', async () => {
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
-  const [menu] = css.match(/^\.service-options \{[^}]*\}/m);
-  assert.doesNotMatch(menu, /overflow|max-height/);
+  const rules = [...css.matchAll(/\.service-options \{[^}]*\}/g)].map(([rule]) => rule);
+  assert.equal(rules.filter((rule) => /position: absolute/.test(rule)).length, 1);
+  for (const rule of rules) assert.doesNotMatch(rule, /position: (?:fixed|sticky)|overflow|max-height/);
 });
 
 test('sermons can be shared with the native share sheet or copied as a link', async (t) => {
