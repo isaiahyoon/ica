@@ -1951,8 +1951,10 @@ test('sermon service filters match saved bilingual and legacy labels before pagi
     ['friday', ' FRIDAY SERVICE '],
     ['friday', '금요 예배'],
     ['', undefined],
-    ['', 'Special Service'],
-    ['', 'Sunday 1st Service // 금요예배'],
+    ['', '   '],
+    ['other', 'Special Service'],
+    ['other', 'Sunday School 어린이 예배'],
+    ['other', 'Sunday 1st Service // 금요예배'],
     ...Array.from({ length: 10 }, () => ['sunday-1', 'Sunday 1st Service']),
   ];
   await fs.mkdir(dataDir, { recursive: true });
@@ -1965,7 +1967,7 @@ test('sermon service filters match saved bilingual and legacy labels before pagi
   assert.equal(ids(all).length, 10);
   assert.ok(all.indexOf('class="sermon-filter"') < all.indexOf('<article class="sermon"'));
   assert.match(all, /href="\/sermons" aria-current="true"/);
-  for (const service of ['sunday-1', 'sunday-2', 'sunday-3', 'wednesday', 'friday']) {
+  for (const service of ['sunday-1', 'sunday-2', 'sunday-3', 'wednesday', 'friday', 'other']) {
     const html = await (await fetch(`${base}/sermons?service=${service}`)).text();
     const expected = services.flatMap(([type], i) => type === service ? [i] : []).reverse();
     assert.deepEqual(ids(html), expected.slice(0, 10));
