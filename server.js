@@ -12,7 +12,7 @@ import { mountGallery } from './lib/gallery-routes.js';
 import { mountColumns } from './lib/column-routes.js';
 import * as view from './lib/render.js';
 import { formatScriptureReference } from './lib/scripture-links.js';
-import { CUSTOM_SERMON_TYPE, findSermonByKey, SERMON_SERVICE_FILTERS, sermonDateSlug, sermonRouteKey, sermonServiceType, sermonSlugConflict, splitBilingual } from './lib/sermon-metadata.js';
+import { CUSTOM_SERMON_TYPE, findSermonByKey, matchesServiceFilter, SERMON_FILTER_OPTIONS, sermonDateSlug, sermonRouteKey, sermonSlugConflict, splitBilingual } from './lib/sermon-metadata.js';
 import { createSermonPreviewRenderer, sermonPreviewVersion } from './lib/sermon-preview.js';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
@@ -165,7 +165,7 @@ export function createApp({
 
   app.get('/sermons', async (req, res) => {
     const service = req.query.service ?? '';
-    if (typeof service !== 'string' || (service && !SERMON_SERVICE_FILTERS.some(({ id }) => id === service))) {
+    if (typeof service !== 'string' || (service && !SERMON_FILTER_OPTIONS.some(({ id }) => id === service))) {
       return res.status(400).send(renderPage(req, {
         title: 'Sermons', active: 'sermons',
         body: view.messagePage({ title: 'Please choose a listed service. · 목록에서 예배를 선택해 주세요.', text: '' }),
@@ -173,7 +173,7 @@ export function createApp({
     }
     const allSermons = await store.read('sermons');
     const sermons = sortSermons(allSermons)
-      .filter((sermon) => !service || sermonServiceType(sermon.service) === service)
+      .filter((sermon) => !service || matchesServiceFilter(sermon.service, service))
       .map((sermon) => ({ ...sermon, urlKey: sermonRouteKey(sermon, allSermons) }));
     const admin = auth.isAdmin(req);
     page(req, res, { title: 'Sermons', active: 'sermons', body: view.sermonsPage({ ...(({ items, ...p }) => ({ sermons: items, pager: p }))(paginate(sermons, req, SERMONS_PER_PAGE)), service, admin, pastors: admin ? await readPastors() : [], csrfToken: admin ? auth.csrfToken(req) : '' }) });
